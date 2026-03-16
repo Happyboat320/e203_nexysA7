@@ -8,7 +8,6 @@
 *.ip_user_files/
 *.runs/
 *.sim/
-e203/
 build/
 # 如果你只想通过脚本重建，可以连 .xpr 工程文件也忽略
 # *.xpr
