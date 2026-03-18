@@ -3,6 +3,7 @@
 module e203_top_nexys(
   input wire CLK100MHZ,//GCLK-W19
   input wire ck_rst, // 连接到板上的复位按钮，低电平有效
+  input wire uart_sel_sw, // 0: UART0 -> phy UART, 1: UART1 -> phy UART
 
   inout wire [17:16] gpioA,
 
@@ -32,6 +33,13 @@ module e203_top_nexys(
   wire [31:0] dut_io_pads_gpioA_i_ival;
   wire [31:0] dut_io_pads_gpioA_o_oval;
   wire [31:0] dut_io_pads_gpioA_o_oe;
+  wire [31:0] dut_io_pads_gpioB_o_oval;
+  wire [31:0] dut_io_pads_gpioB_o_oe;
+  wire [31:0] dut_io_pads_gpioB_i_ival_mux;
+  wire uart_phy_rxd_i;
+  wire uart_phy_txd_i;
+  wire uart_phy_txd_oval;
+  wire uart_phy_txd_oe;
 
   // wire dut_io_pads_qspi0_sck_o_oval;
   // wire dut_io_pads_qspi0_cs_0_o_oval;
@@ -58,7 +66,6 @@ module e203_top_nexys(
   wire dut_io_pads_dbgmode1_n_i_ival;
   wire dut_io_pads_dbgmode2_n_i_ival;
   wire dut_io_pads_aon_pmu_dwakeup_n_i_ival;
-  wire [31:0] dut_io_pads_gpioB_i_ival;
   wire dut_io_pads_qspi0_dq_0_i_ival;
   wire dut_io_pads_qspi0_dq_1_i_ival;
   wire dut_io_pads_qspi0_dq_2_i_ival;
@@ -117,17 +124,44 @@ module e203_top_nexys(
 
 //=================================================
 //UART0
+// 原始直连写法，保留作参考：
+// IOBUF #(.DRIVE (12), .IBUF_LOW_PWR("TRUE"),.IOSTANDARD ("DEFAULT"),.SLEW ("SLOW"))
+// gpioA_iobuf[17:16]
+// (
+//   .O  (dut_io_pads_gpioA_i_ival[17:16]),
+//   .IO (gpioA[17:16]),
+//   .I  (dut_io_pads_gpioA_o_oval[17:16]),
+//   .T  (~dut_io_pads_gpioA_o_oe[17:16])
+// );
+
+  assign uart_phy_txd_oval = uart_sel_sw ? dut_io_pads_gpioB_o_oval[17] : dut_io_pads_gpioA_o_oval[17];
+  assign uart_phy_txd_oe   = uart_sel_sw ? dut_io_pads_gpioB_o_oe[17]   : dut_io_pads_gpioA_o_oe[17];
+
+  // 物理 RX 仍然从 gpioA[16] 进入，同时镜像给 GPIOB[16] 供 UART1 使用。
   IOBUF #(.DRIVE (12), .IBUF_LOW_PWR("TRUE"),.IOSTANDARD ("DEFAULT"),.SLEW ("SLOW"))
-  gpioA_iobuf[17:16]
+  gpioA_uart_rxd_iobuf
   (
-    .O  (dut_io_pads_gpioA_i_ival[17:16]),
-    .IO (gpioA[17:16]),
-    .I  (dut_io_pads_gpioA_o_oval[17:16]),
-    .T  (~dut_io_pads_gpioA_o_oe[17:16])
+    .O  (uart_phy_rxd_i),
+    .IO (gpioA[16]),
+    .I  (1'b0),
+    .T  (1'b1)
+  );
+
+  // 物理 TX 在这里完成 UART0/UART1 二选一后再上板，避免双驱动。
+  IOBUF #(.DRIVE (12), .IBUF_LOW_PWR("TRUE"),.IOSTANDARD ("DEFAULT"),.SLEW ("SLOW"))
+  gpioA_uart_txd_iobuf
+  (
+    .O  (uart_phy_txd_i),
+    .IO (gpioA[17]),
+    .I  (uart_phy_txd_oval),
+    .T  (~uart_phy_txd_oe)
   );
 
   assign dut_io_pads_gpioA_i_ival[31:18] = 14'b0;
-  assign dut_io_pads_gpioA_i_ival[15:0] = 16'b0;
+  assign dut_io_pads_gpioA_i_ival[17]    = uart_phy_txd_i;
+  assign dut_io_pads_gpioA_i_ival[16]    = uart_phy_rxd_i;
+  assign dut_io_pads_gpioA_i_ival[15:0]  = 16'b0;
+  assign dut_io_pads_gpioB_i_ival_mux    = {15'b0, uart_phy_rxd_i, 16'b0};
 //=================================================
   // JTAG IOBUFs
 
@@ -226,7 +260,8 @@ module e203_top_nexys(
   assign dut_io_pads_dbgmode1_n_i_ival = 1'b1;
   assign dut_io_pads_dbgmode2_n_i_ival = 1'b1;
   assign dut_io_pads_aon_pmu_dwakeup_n_i_ival = 1'b1;
-  assign dut_io_pads_gpioB_i_ival = 32'b0;
+  // 原始写法保留作参考：
+  // assign dut_io_pads_gpioB_i_ival = 32'b0;
   assign dut_io_pads_qspi0_dq_0_i_ival = 1'b1;
   assign dut_io_pads_qspi0_dq_1_i_ival = 1'b1;
   assign dut_io_pads_qspi0_dq_2_i_ival = 1'b1;
@@ -254,9 +289,13 @@ module e203_top_nexys(
     .io_pads_gpioA_o_oval(dut_io_pads_gpioA_o_oval),
     .io_pads_gpioA_o_oe  (dut_io_pads_gpioA_o_oe),
 
-    .io_pads_gpioB_i_ival(dut_io_pads_gpioB_i_ival),
-    .io_pads_gpioB_o_oval(),
-    .io_pads_gpioB_o_oe  (),
+    // 原始写法保留作参考：
+    // .io_pads_gpioB_i_ival(dut_io_pads_gpioB_i_ival),
+    // .io_pads_gpioB_o_oval(),
+    // .io_pads_gpioB_o_oe  (),
+    .io_pads_gpioB_i_ival(dut_io_pads_gpioB_i_ival_mux),
+    .io_pads_gpioB_o_oval(dut_io_pads_gpioB_o_oval),
+    .io_pads_gpioB_o_oe  (dut_io_pads_gpioB_o_oe),
 
     .io_pads_qspi0_sck_o_oval (),
     .io_pads_qspi0_cs_0_o_oval(),

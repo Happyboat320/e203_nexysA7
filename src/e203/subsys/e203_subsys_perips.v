@@ -1105,6 +1105,16 @@ apb_uart_sv # (
 
   wire  uart1_txd;
   wire  uart1_rxd;
+  wire [2:0] wb_uart1_adr;
+  wire [7:0] wb_uart1_dat_i;
+  wire [7:0] wb_uart1_dat_o;
+  wire       wb_uart1_we;
+  wire       wb_uart1_cyc;
+  wire       wb_uart1_stb;
+  wire       wb_uart1_ack;
+  wire       wb_uart1_err;
+
+  assign wb_uart1_err = 1'b0;
    
 sirv_gnrl_icb2apb # (
   .AW   (32),
@@ -1135,11 +1145,32 @@ sirv_gnrl_icb2apb # (
   );
 
 
-apb_uart_sv # (
-  .APB_ADDR_WIDTH (32) 
-) u_perips_apb_uart1 (
-    .CLK            (clk),
-    .RSTN           (rst_n),
+// Original UART1 APB UART implementation kept here for reference.
+// apb_uart_sv # (
+//   .APB_ADDR_WIDTH (32) 
+// ) u_perips_apb_uart1 (
+//     .CLK            (clk),
+//     .RSTN           (rst_n),
+//     .PADDR          (uart1_apb_paddr  ),
+//     .PWDATA         (uart1_apb_pwdata ),
+//     .PWRITE         (uart1_apb_pwrite ),
+//     .PSEL           (uart1_apb_pselx  ),
+//     .PENABLE        (uart1_apb_penable),
+//     .PRDATA         (uart1_apb_prdata ),
+//     .PREADY         (),
+//     .PSLVERR        (),
+//
+//     .rx_i           (uart1_rxd),     
+//     .tx_o           (uart1_txd),      
+//
+//     .event_o        (uart1_irq)
+// );
+
+  uart1_apb2wb8 #(
+    .APB_ADDR_WIDTH (32)
+  ) u_uart1_apb2wb8 (
+    .clk            (clk),
+    .rst_n          (rst_n),
     .PADDR          (uart1_apb_paddr  ),
     .PWDATA         (uart1_apb_pwdata ),
     .PWRITE         (uart1_apb_pwrite ),
@@ -1149,11 +1180,36 @@ apb_uart_sv # (
     .PREADY         (),
     .PSLVERR        (),
 
-    .rx_i           (uart1_rxd),     
-    .tx_o           (uart1_txd),      
+    .wb_adr         (wb_uart1_adr),
+    .wb_dat_i       (wb_uart1_dat_i),
+    .wb_dat_o       (wb_uart1_dat_o),
+    .wb_we          (wb_uart1_we),
+    .wb_cyc         (wb_uart1_cyc),
+    .wb_stb         (wb_uart1_stb),
+    .wb_ack         (wb_uart1_ack)
+  );
 
-    .event_o        (uart1_irq)
-);
+  uart_top u_perips_uart1 (
+    .wb_clk_i       (clk),
+    .wb_rst_i       (~rst_n),
+    .wb_adr_i       (wb_uart1_adr),
+    .wb_dat_i       (wb_uart1_dat_i),
+    .wb_dat_o       (wb_uart1_dat_o),
+    .wb_we_i        (wb_uart1_we),
+    .wb_stb_i       (wb_uart1_stb),
+    .wb_cyc_i       (wb_uart1_cyc),
+    .wb_ack_o       (wb_uart1_ack),
+    .wb_sel_i       (4'b0001),
+    .int_o          (uart1_irq),
+    .stx_pad_o      (uart1_txd),
+    .srx_pad_i      (uart1_rxd),
+    .rts_pad_o      (),
+    .cts_pad_i      (1'b1),
+    .dtr_pad_o      (),
+    .dsr_pad_i      (1'b1),
+    .ri_pad_i       (1'b1),
+    .dcd_pad_i      (1'b1)
+  );
 
   wire io_pads_uart1_rxd_i_ival;
   wire io_pads_uart1_rxd_o_oval;
